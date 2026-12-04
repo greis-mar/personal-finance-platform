@@ -260,6 +260,26 @@ def test_combined_spending_includes_bank_and_card_and_keeps_edits_scoped(
         "category": "Office supplies",
         "categoryId": "08080000",
     }
+    # Two of three installments cancelled: one pending refund each, quoting the purchase.
+    cancelled = {**pending_purchase, "descriptionRaw": "Passagem Teste", "amount": 12}
+    cancellation = {
+        **cancelled,
+        "type": "CREDIT",
+        "amount": -12,
+        "operationType": "ESTORNO",
+        "descriptionRaw": "Canc Parcela Sem Juros - Passagem Testecidadebra",
+        "creditCardMetadata": {},
+    }
+    installments = [
+        {
+            **cancelled,
+            "id": str(uuid4()),
+            "date": date,
+            "creditCardMetadata": {"installmentNumber": number, "totalInstallments": 3},
+        }
+        for number, date in ((1, "2023-01-10"), (2, "2024-11-10"), (3, "2024-12-10"))
+    ]
+    installments += [{**cancellation, "id": str(uuid4())} for _ in range(2)]
     observe(
         NEW_ITEM,
         "CREDIT",
@@ -290,6 +310,7 @@ def test_combined_spending_includes_bank_and_card_and_keeps_edits_scoped(
                 "amount": 90,
                 "operationType": "PAGAMENTO_FATURA",
             },
+            *installments,
         ],
     )
 
@@ -355,6 +376,11 @@ def test_combined_spending_includes_bank_and_card_and_keeps_edits_scoped(
             "WHERE savings_box != '' ORDER BY kind FORMAT TSV"
         )
         assert flows.splitlines() == ["contribution	Viagem", "withdrawal	Viagem"]
+        remaining = execute_sql(
+            "SELECT installment_number FROM analytics.pending_card_spending "
+            "WHERE description = 'Passagem Teste' FORMAT TSV"
+        )
+        assert remaining.splitlines() == ["1"]
         precedence = execute_sql(
             "SELECT description, category_rule, category, subcategory "
             "FROM analytics.spending_dashboard WHERE economic_date = '2023-01-10' "
@@ -977,9 +1003,10 @@ def test_savings_box_outflows_remove_the_cdi_yield_between_balances(
         silver.replay(manifest.run_id)
 
     # Sunday to Wednesday: Monday and Tuesday earn 0.05% each, 100.03 on 100000. The
-    # balance rose by 60, so about 40 left without a reported withdrawal.
+    # balance fell by 40, so about 140 left without a reported withdrawal: more than the
+    # income tax on the yield plus a day of late yield (72.5), so it is a payment.
     observe(WHEN, 100000)
-    observe(WHEN + timedelta(days=3), 100060)
+    observe(WHEN + timedelta(days=3), 99960)
     # 50000 withdrawn the day of that balance, after it was read: the next day's balance
     # is the rest plus Wednesday's yield, so nothing is missing (the withdrawal counts on
     # the earlier side, and only the money left earns).
@@ -993,7 +1020,9 @@ def test_savings_box_outflows_remove_the_cdi_yield_between_balances(
         "date": "2024-11-13",
         "description": "Dinheiro retirado Reserva",
     }
-    observe(WHEN + timedelta(days=4), 50060 * 1.0005, [withdrawal])
+    observe(WHEN + timedelta(days=4), 49960 * 1.0005, [withdrawal])
+    # Thursday's yield (about 25) is not credited yet: a late yield, not a payment.
+    observe(WHEN + timedelta(days=5), 49960 * 1.0005)
     rows = [
         json.loads(line)
         for line in silver.execute(
@@ -1003,7 +1032,7 @@ def test_savings_box_outflows_remove_the_cdi_yield_between_balances(
     ]
     assert len(rows) == 1
     assert Decimal(rows[0]["earned"]) == pytest.approx(Decimal("100.025"), abs=Decimal("0.01"))
-    assert Decimal(rows[0]["amount"]) == pytest.approx(Decimal("40.025"), abs=Decimal("0.01"))
+    assert Decimal(rows[0]["amount"]) == pytest.approx(Decimal("140.025"), abs=Decimal("0.01"))
 
 
 def test_boleto_is_not_an_own_transfer_even_when_the_bank_reports_the_payer_as_receiver():
