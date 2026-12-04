@@ -93,7 +93,18 @@ def test_clickhouse_local_admin_and_no_sensitive_query_logs():
     networks = users.findall("./users/default/networks/ip")
     assert {ip.text for ip in networks} == {"127.0.0.1", "::1"}
     config = ElementTree.parse(ROOT / "infra/clickhouse/config.d/local.xml")
-    for name in ("query_log", "query_thread_log", "text_log", "trace_log", "crash_log"):
+    for name in (
+        "query_log",
+        "query_thread_log",
+        "text_log",
+        "trace_log",
+        "crash_log",
+        # Unbounded telemetry: its merges exhaust the server memory limit.
+        "metric_log",
+        "asynchronous_metric_log",
+        "part_log",
+        "processors_profile_log",
+    ):
         assert config.find(name).get("remove") == "1"
     assert users.find("./profiles/health/readonly").text == "1"
 

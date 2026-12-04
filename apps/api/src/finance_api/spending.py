@@ -124,9 +124,13 @@ def clickhouse_array(values) -> str:
     return "[" + ",".join(f"'{value}'" for value in escaped) + "]"
 
 
+# Below ClickHouse's max_concurrent_queries (16), leaving room for other requests.
+QUERY_SLOTS = asyncio.Semaphore(8)
+
+
 async def dashboard_query(query: str, **parameters: str) -> list[dict]:
     password = Path("/run/secrets/dashboard_password").read_text(encoding="utf-8").strip()
-    async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
+    async with QUERY_SLOTS, httpx.AsyncClient(timeout=5, trust_env=False) as client:
         response = await client.post(
             "http://clickhouse:8123/",
             params={f"param_{key}": value for key, value in parameters.items()},
@@ -172,7 +176,9 @@ async def spending(
         "FROM analytics.pending_card_spending) "
         "GROUP BY item_key ORDER BY item_key FORMAT JSONEachRow"
     )
-    await add_institutions(connections)
+    _, categories = await asyncio.gather(
+        add_institutions(connections), dashboard_query(CATEGORY_LIST)
+    )
     for index, row in enumerate(connections, start=1):
         row["is_demo"] = row["id"] == DEMO_ITEM
         row["label"] = "Synthetic demo" if row["is_demo"] else f"Connection {index}"
@@ -210,7 +216,7 @@ async def spending(
         "has_more_expenses": False,
         "reviews": [],
         "receipts": [],
-        "categories": await dashboard_query(CATEGORY_LIST),
+        "categories": categories,
     }
     if selected is None:
         return result
@@ -225,7 +231,8 @@ async def spending(
         scope = "item_key = {item:UUID}"
     where = f"WHERE {scope} AND toStartOfMonth(economic_date) = {{start:Date}} "
     result["month"] = month
-    result["totals"] = await dashboard_query(
+    queries = {}
+    queries["totals"] = dashboard_query(
         "SELECT currency, if(grouping(category) = 1, NULL, category) AS bucket, "
         "toString(sum(net_amount)) AS total, count() AS entries "
         f"FROM analytics.spending_dashboard {where}AND included "
@@ -251,7 +258,7 @@ async def spending(
     in_window = (
         f"WHERE {scope} AND economic_date >= {{since:Date}} AND economic_date < {{until:Date}} "
     )
-    result["history"] = await dashboard_query(
+    queries["history"] = dashboard_query(
         "SELECT formatDateTime(toStartOfMonth(economic_date), '%Y-%m') AS month, currency, "
         "source, status, category, subcategory, toString(sum(amount)) AS total, "
         "count() AS entries "
@@ -267,7 +274,7 @@ async def spending(
         **window,
     )
     # Spending per day, for the pace of each month against the previous ones.
-    result["daily"] = await dashboard_query(
+    queries["daily"] = dashboard_query(
         "SELECT toString(economic_date) AS day, currency, toString(sum(amount)) AS total "
         "FROM (SELECT item_key, economic_date, currency, toDecimal128(net_amount, 12) AS amount "
         "FROM analytics.spending_dashboard WHERE included "
@@ -276,7 +283,7 @@ async def spending(
         f"{in_window}GROUP BY day, currency ORDER BY day, currency FORMAT JSONEachRow",
         **window,
     )
-    result["investments"] = await dashboard_query(
+    queries["investments"] = dashboard_query(
         "SELECT formatDateTime(toStartOfMonth(economic_date), '%Y-%m') AS month, currency, "
         "kind, toString(sum(amount)) AS total, count() AS entries "
         f"FROM analytics.investment_flows {in_window}"
@@ -284,7 +291,7 @@ async def spending(
         **window,
     )
     # Latest reported balances, independent of the selected month.
-    result["invested"] = await dashboard_query(
+    queries["invested"] = dashboard_query(
         "SELECT currency, source, toString(sum(balance)) AS total, "
         "toString(max(observed_on)) AS observed_on "
         f"FROM analytics.invested_balances WHERE {scope} "
@@ -293,7 +300,7 @@ async def spending(
     )
     # Card spending not yet billed, from this month on: the open bill and future installments.
     upcoming = f"WHERE {scope} AND economic_date >= addMonths(toStartOfMonth(today()), 1) "
-    result["commitments"] = await dashboard_query(
+    queries["commitments"] = dashboard_query(
         "SELECT formatDateTime(toStartOfMonth(economic_date), '%Y-%m') AS month, "
         "toString(item_key) AS item, currency, "
         "toString(ifNull(sumIf(amount, ifNull(total_installments, 0) > 1), 0)) AS installments, "
@@ -302,7 +309,7 @@ async def spending(
         "GROUP BY month, item, currency ORDER BY month, item, currency FORMAT JSONEachRow",
         **filters,
     )
-    result["installments"] = await dashboard_query(
+    queries["installments"] = dashboard_query(
         "SELECT toString(item_key) AS item, currency, any(merchant_label) AS merchant, "
         "any(description) AS description, toString(original_purchase_date) AS purchased, "
         "total_installments AS count, min(installment_number) AS next, "
@@ -316,7 +323,7 @@ async def spending(
         **filters,
     )
     # Latest reported balances of the accounts still considered; cards report what is owed.
-    result["net_worth"] = await dashboard_query(
+    queries["net_worth"] = dashboard_query(
         "SELECT currency, account_type AS type, toString(sum(balance)) AS total, "
         "count() AS accounts FROM analytics.accounts_dashboard "
         f"WHERE {scope} AND NOT disabled AND balance IS NOT NULL "
@@ -324,7 +331,7 @@ async def spending(
         "GROUP BY currency, type ORDER BY currency, type FORMAT JSONEachRow",
         **filters,
     )
-    positions = await dashboard_query(
+    queries["positions"] = dashboard_query(
         "SELECT toString(position_key) AS position, toString(item_key) AS item, "
         "toString(observed_on) AS observed_on, "
         "type, subtype, indexer, toString(rate) AS rate, toString(fixed_rate) AS fixed_rate, "
@@ -335,7 +342,7 @@ async def spending(
         **filters,
     )
     # Purchases and sales per position; contributions and withdrawals per savings box.
-    flows = await dashboard_query(
+    queries["flows"] = dashboard_query(
         "SELECT toString(position_key) AS position, toString(economic_date) AS date, "
         "toString(sum(if(type = 'BUY', amount, -amount))) AS net "
         f"FROM analytics.investment_position_movements WHERE {scope} "
@@ -350,15 +357,74 @@ async def spending(
         "GROUP BY b.box_key, f.economic_date FORMAT JSONEachRow",
         **filters,
     )
-    classes = await dashboard_query(INVESTMENT_CLASS_LIST)
-    assigned = {
-        row["position"]: row["class"] for row in await dashboard_query(INVESTMENT_ASSIGNMENTS)
-    }
-    rates = await dashboard_query(
+    queries["classes"] = dashboard_query(INVESTMENT_CLASS_LIST)
+    queries["assigned"] = dashboard_query(INVESTMENT_ASSIGNMENTS)
+    queries["rates"] = dashboard_query(
         "SELECT series, toString(day) AS day, toString(value) AS value FROM "
         "(SELECT * FROM analytics.market_rates WHERE series IN ('CDI', 'SELIC') "
         "AND day >= today() - 800) FORMAT JSONEachRow"
     )
+    search = search.strip()
+    expense_filters = dict(filters, offset=str((page - 1) * EXPENSE_PAGE_SIZE))
+    conditions = []
+    if search:
+        expense_filters["search"] = search
+        conditions.append(
+            "(positionCaseInsensitiveUTF8(description, {search:String}) > 0 "
+            "OR positionCaseInsensitiveUTF8(merchant, {search:String}) > 0 "
+            "OR positionCaseInsensitiveUTF8(category, {search:String}) > 0 "
+            "OR positionCaseInsensitiveUTF8(subcategory, {search:String}) > 0 "
+            "OR positionCaseInsensitiveUTF8(bank_category, {search:String}) > 0)"
+        )
+    for name, value in (("category", category), ("subcategory", subcategory)):
+        if value is not None:
+            expense_filters[name] = value
+            conditions.append(f"{name} = {{{name}:String}}")
+    search_filter = f"WHERE {' AND '.join(conditions)} " if conditions else ""
+    details = (
+        "item_key AS item, transaction_key AS id, economic_date AS date, currency, "
+        "merchant_label AS merchant, category, " + TRANSACTION_DETAILS
+    )
+    queries["expenses"] = dashboard_query(
+        f"SELECT * FROM (SELECT {details}, toString(net_amount) AS amount, "
+        "provider_category_id, operation, "
+        f"'POSTED' AS status FROM analytics.spending_dashboard {where}AND included "
+        f"UNION ALL SELECT {details}, toString(amount) AS amount, provider_category_id, "
+        "'' AS operation, "
+        f"'PENDING' AS status FROM analytics.pending_card_spending {where}) "
+        f"{search_filter}ORDER BY date DESC, transaction_time DESC, item, id "
+        f"LIMIT {EXPENSE_PAGE_SIZE + 1} OFFSET {{offset:UInt32}} FORMAT JSONEachRow",
+        **expense_filters,
+    )
+    queries["reviews"] = dashboard_query(
+        "SELECT item_key AS item, transaction_key AS id, economic_date AS date, currency, "
+        "toString(net_amount) AS amount, merchant_label AS merchant, operation, decision, "
+        f"{TRANSACTION_DETAILS}"
+        # The review is a backlog: pending debits from every month, then recent decisions.
+        f"FROM analytics.spending_dashboard WHERE {scope} AND reviewable "
+        "ORDER BY (decision != ''), date DESC, transaction_key DESC LIMIT 100 FORMAT JSONEachRow",
+        **filters,
+    )
+    # Transfers received this month that may refund part of an expense.
+    queries["receipts"] = dashboard_query(
+        "SELECT item_key AS item, transaction_key AS id, economic_date AS date, currency, "
+        "toString(abs(net_amount)) AS amount, merchant_label AS merchant, operation, decision, "
+        "category, provider_category_id, "
+        f"{TRANSACTION_DETAILS}"
+        f"FROM analytics.spending_dashboard {where}AND reimbursable "
+        "ORDER BY (decision != ''), date DESC, transaction_key DESC LIMIT 100 FORMAT JSONEachRow",
+        **filters,
+    )
+    # Independent queries run together; the response waits for the slowest, not their sum.
+    fetched = dict(zip(queries, await asyncio.gather(*queries.values()), strict=True))
+    expenses = fetched.pop("expenses")
+    positions, flows, classes, rates = (
+        fetched.pop(key) for key in ("positions", "flows", "classes", "rates")
+    )
+    assigned = {row["position"]: row["class"] for row in fetched.pop("assigned")}
+    result.update(fetched)
+    result["expenses"] = expenses[:EXPENSE_PAGE_SIZE]
+    result["has_more_expenses"] = len(expenses) > EXPENSE_PAGE_SIZE
     prices = await dashboard_query(
         "SELECT asset, toString(day) AS day, toString(price) AS price FROM "
         "(SELECT * FROM analytics.market_prices WHERE asset IN {assets:Array(String)} "
@@ -390,59 +456,6 @@ async def spending(
     result["investment_connections"] = [known[key] for key in position_items]
     result["invested_returns"] = invested_returns(
         positions, flows, assigned, classes, rates, prices
-    )
-    search = search.strip()
-    expense_filters = dict(filters, offset=str((page - 1) * EXPENSE_PAGE_SIZE))
-    conditions = []
-    if search:
-        expense_filters["search"] = search
-        conditions.append(
-            "(positionCaseInsensitiveUTF8(description, {search:String}) > 0 "
-            "OR positionCaseInsensitiveUTF8(merchant, {search:String}) > 0 "
-            "OR positionCaseInsensitiveUTF8(category, {search:String}) > 0 "
-            "OR positionCaseInsensitiveUTF8(subcategory, {search:String}) > 0 "
-            "OR positionCaseInsensitiveUTF8(bank_category, {search:String}) > 0)"
-        )
-    for name, value in (("category", category), ("subcategory", subcategory)):
-        if value is not None:
-            expense_filters[name] = value
-            conditions.append(f"{name} = {{{name}:String}}")
-    search_filter = f"WHERE {' AND '.join(conditions)} " if conditions else ""
-    details = (
-        "item_key AS item, transaction_key AS id, economic_date AS date, currency, "
-        "merchant_label AS merchant, category, " + TRANSACTION_DETAILS
-    )
-    expenses = await dashboard_query(
-        f"SELECT * FROM (SELECT {details}, toString(net_amount) AS amount, "
-        "provider_category_id, operation, "
-        f"'POSTED' AS status FROM analytics.spending_dashboard {where}AND included "
-        f"UNION ALL SELECT {details}, toString(amount) AS amount, provider_category_id, "
-        "'' AS operation, "
-        f"'PENDING' AS status FROM analytics.pending_card_spending {where}) "
-        f"{search_filter}ORDER BY date DESC, transaction_time DESC, item, id "
-        f"LIMIT {EXPENSE_PAGE_SIZE + 1} OFFSET {{offset:UInt32}} FORMAT JSONEachRow",
-        **expense_filters,
-    )
-    result["expenses"] = expenses[:EXPENSE_PAGE_SIZE]
-    result["has_more_expenses"] = len(expenses) > EXPENSE_PAGE_SIZE
-    result["reviews"] = await dashboard_query(
-        "SELECT item_key AS item, transaction_key AS id, economic_date AS date, currency, "
-        "toString(net_amount) AS amount, merchant_label AS merchant, operation, decision, "
-        f"{TRANSACTION_DETAILS}"
-        # The review is a backlog: pending debits from every month, then recent decisions.
-        f"FROM analytics.spending_dashboard WHERE {scope} AND reviewable "
-        "ORDER BY (decision != ''), date DESC, transaction_key DESC LIMIT 100 FORMAT JSONEachRow",
-        **filters,
-    )
-    # Transfers received this month that may refund part of an expense.
-    result["receipts"] = await dashboard_query(
-        "SELECT item_key AS item, transaction_key AS id, economic_date AS date, currency, "
-        "toString(abs(net_amount)) AS amount, merchant_label AS merchant, operation, decision, "
-        "category, provider_category_id, "
-        f"{TRANSACTION_DETAILS}"
-        f"FROM analytics.spending_dashboard {where}AND reimbursable "
-        "ORDER BY (decision != ''), date DESC, transaction_key DESC LIMIT 100 FORMAT JSONEachRow",
-        **filters,
     )
     return result
 
