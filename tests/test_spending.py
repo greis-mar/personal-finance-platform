@@ -260,6 +260,26 @@ def test_combined_spending_includes_bank_and_card_and_keeps_edits_scoped(
         "category": "Office supplies",
         "categoryId": "08080000",
     }
+    # Two of three installments cancelled: one pending refund each, quoting the purchase.
+    cancelled = {**pending_purchase, "descriptionRaw": "Passagem Teste", "amount": 12}
+    cancellation = {
+        **cancelled,
+        "type": "CREDIT",
+        "amount": -12,
+        "operationType": "ESTORNO",
+        "descriptionRaw": "Canc Parcela Sem Juros - Passagem Testecidadebra",
+        "creditCardMetadata": {},
+    }
+    installments = [
+        {
+            **cancelled,
+            "id": str(uuid4()),
+            "date": date,
+            "creditCardMetadata": {"installmentNumber": number, "totalInstallments": 3},
+        }
+        for number, date in ((1, "2023-01-10"), (2, "2024-11-10"), (3, "2024-12-10"))
+    ]
+    installments += [{**cancellation, "id": str(uuid4())} for _ in range(2)]
     observe(
         NEW_ITEM,
         "CREDIT",
@@ -290,6 +310,7 @@ def test_combined_spending_includes_bank_and_card_and_keeps_edits_scoped(
                 "amount": 90,
                 "operationType": "PAGAMENTO_FATURA",
             },
+            *installments,
         ],
     )
 
@@ -355,6 +376,11 @@ def test_combined_spending_includes_bank_and_card_and_keeps_edits_scoped(
             "WHERE savings_box != '' ORDER BY kind FORMAT TSV"
         )
         assert flows.splitlines() == ["contribution	Viagem", "withdrawal	Viagem"]
+        remaining = execute_sql(
+            "SELECT installment_number FROM analytics.pending_card_spending "
+            "WHERE description = 'Passagem Teste' FORMAT TSV"
+        )
+        assert remaining.splitlines() == ["1"]
         precedence = execute_sql(
             "SELECT description, category_rule, category, subcategory "
             "FROM analytics.spending_dashboard WHERE economic_date = '2023-01-10' "

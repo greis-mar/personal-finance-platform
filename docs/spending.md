@@ -18,7 +18,8 @@ use the same saved rules and transaction currency.
   services, housing, utilities, food, transport, health, travel, shopping,
   leisure and fees) counts even for PIX and boleto payments, such as bills paid
   from a savings box. Subtract posted credits with explicit refund
-  evidence.
+  evidence. A pending card refund for the same amount, whose description quotes a
+  pending purchase on the same card, cancels one installment of it, the latest first.
 - Exclude card bill payments, transfers between own accounts, savings-box and
   other investment movements, cashback and pending transactions. A debit whose
   only evidence is a generic transfer category, such as a PIX to a person or a
