@@ -383,7 +383,10 @@ export function CategoryComparison({
                       <span>
                         {money(row.current)}
                         <small>
-                          {copy.previousMonth}: {money(row.previous)}
+                          <span className="visually-hidden">
+                            {copy.previousMonth}:{" "}
+                          </span>
+                          {money(row.previous)}
                         </small>
                       </span>
                       <span>
