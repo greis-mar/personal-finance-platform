@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useWidth } from "./ui";
 import type { InvestmentReturnsData } from "./investment-returns";
 import { formatMoney, messages, type Locale } from "./locale";
 import {
@@ -14,7 +15,6 @@ import {
 
 export type { DailyRow };
 
-const WIDTH = 640;
 const HEIGHT = 220;
 const PAD = { top: 12, right: 12, bottom: 24, left: 64 };
 
@@ -52,6 +52,7 @@ export function MonthPace({
 }) {
   const copy = messages[locale];
   const [hover, setHover] = useState<number>();
+  const [plot, width] = useWidth(640);
   const percent = new Intl.NumberFormat(locale, {
     style: "percent",
     signDisplay: "exceptZero",
@@ -79,7 +80,7 @@ export function MonthPace({
         const x = (day: number) =>
           PAD.left +
           (day / Math.max(1, current.length - 1)) *
-            (WIDTH - PAD.left - PAD.right);
+            (width - PAD.left - PAD.right);
         const y = (value: number) =>
           HEIGHT - PAD.bottom - (value / top) * (HEIGHT - PAD.top - PAD.bottom);
         const path = (values: number[]) =>
@@ -116,18 +117,18 @@ export function MonthPace({
                 {copy.paceUsual.replace("{months}", String(months))}
               </li>
             </ul>
-            <div className="plot">
+            <div className="plot" ref={plot}>
               <svg
-                viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+                viewBox={`0 0 ${width} ${HEIGHT}`}
                 role="img"
                 aria-label={copy.paceChart}
                 onMouseLeave={() => setHover(undefined)}
                 onMouseMove={(event) => {
                   const box = event.currentTarget.getBoundingClientRect();
                   const position =
-                    ((event.clientX - box.left) / box.width) * WIDTH;
+                    ((event.clientX - box.left) / box.width) * width;
                   const index = Math.round(
-                    ((position - PAD.left) / (WIDTH - PAD.left - PAD.right)) *
+                    ((position - PAD.left) / (width - PAD.left - PAD.right)) *
                       (current.length - 1),
                   );
                   setHover(Math.max(0, Math.min(current.length - 1, index)));
@@ -137,7 +138,7 @@ export function MonthPace({
                   <g key={tick} className="grid">
                     <line
                       x1={PAD.left}
-                      x2={WIDTH - PAD.right}
+                      x2={width - PAD.right}
                       y1={y(tick)}
                       y2={y(tick)}
                     />
@@ -186,7 +187,7 @@ export function MonthPace({
                 <div
                   className="plot-tooltip"
                   style={{
-                    left: `${(x(hover) / WIDTH) * 100}%`,
+                    left: `${(x(hover) / width) * 100}%`,
                     transform:
                       hover > current.length / 2
                         ? "translateX(-100%)"

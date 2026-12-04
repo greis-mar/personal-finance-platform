@@ -1,8 +1,37 @@
 :root {
+  /* Figures and headings use an engineering grotesque (DIN lineage) that ships
+     with the OS: tabular, narrow, built to be read at a glance. */
+  --figures:
+    Bahnschrift, "DIN Alternate", "Avenir Next Condensed", system-ui, sans-serif;
+  --ink: #152d25;
+  --muted: #42594f;
+  --paper: #f3f5f0;
+  --line: #d4ded4;
+  --brand: #183b2f;
+  --link: #0a6849;
+  /* Chart palette, anchored in the brand green. Validated with the dataviz
+     checker on white: adjacent pairs clear CVD ΔE 12 and normal-vision ΔE 20.
+     Slots 2 and 5 sit under 3:1, so every chart keeps its legend and table. */
+  --s1: #1f7a52;
+  --s2: #d49a1f;
+  --s3: #2f6f9f;
+  --s4: #c2593a;
+  --s5: #8fb33c;
+  --s6: #7d4e86;
+  --s7: #2aa39a;
+  --s8: #a2672a;
+  --bank: var(--s1);
+  --card: var(--s2);
+  --spent: var(--s4);
+  --invested: var(--s7);
   font-family: system-ui, sans-serif;
-  color: #152d25;
-  background: #f3f5f0;
+  color: var(--ink);
+  background: var(--paper);
   font-synthesis: none;
+}
+a {
+  color: var(--link);
+  text-underline-offset: 0.2em;
 }
 
 * {
@@ -36,10 +65,20 @@ body {
   gap: 0.5rem;
 }
 .language select {
-  color: #152d25;
+  padding-block: 0.3rem;
+  border-color: rgb(255 255 255 / 35%);
+  border-radius: 999px;
+  background: none;
+  color: #fff;
+  font-size: 0.825rem;
+}
+.language option {
+  color: var(--ink);
 }
 .brand {
-  font-weight: 750;
+  font-family: var(--figures);
+  font-size: 1.1rem;
+  font-weight: 600;
 }
 .private {
   color: #d7ebdc;
@@ -67,21 +106,76 @@ main {
 .intro {
   display: flex;
   flex-wrap: wrap;
-  align-items: end;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 1.25rem;
 }
 h1 {
-  font-family: Georgia, serif;
-  font-weight: 500;
-  font-size: clamp(2.4rem, 6vw, 4rem);
-  line-height: 1;
-  letter-spacing: -0.045em;
+  font-family: var(--figures);
+  font-weight: 400;
+  font-size: 1.05rem;
+  line-height: 1.2;
+  color: var(--muted);
   margin: 0;
 }
 h2 {
+  font-family: var(--figures);
+  font-weight: 600;
   font-size: 1.2rem;
   margin: 0 0 1rem;
+}
+/* The month is the page's subject: it reads as the headline and edits in place. */
+.period {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  margin-inline-start: -0.5rem;
+}
+.period label {
+  display: block;
+}
+.period select {
+  appearance: none;
+  field-sizing: content;
+  padding: 0 0.3rem;
+  border: 0;
+  border-radius: 0.35rem;
+  background: none;
+  font-family: var(--figures);
+  font-size: clamp(2.1rem, 5.5vw, 3.4rem);
+  font-weight: 600;
+  font-stretch: 87.5%;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  text-transform: capitalize;
+  cursor: pointer;
+}
+.period select:hover:not(:disabled) {
+  background: #e5efe5;
+}
+.period select:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.step {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border-color: transparent;
+  border-radius: 50%;
+  background: none;
+  font-size: 2rem;
+  line-height: 1;
+}
+.step:hover:not(:disabled) {
+  border-color: #a4b6a9;
+  background: #fff;
+}
+.step:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 h3 {
   font-size: 0.85rem;
@@ -149,9 +243,16 @@ button {
 .summary strong {
   display: block;
   margin-block: 0.4rem;
-  font-size: clamp(1.75rem, 4vw, 2.5rem);
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
+  font-family: var(--figures);
+  font-size: clamp(1.9rem, 4vw, 2.6rem);
+  font-weight: 600;
+  font-stretch: 87.5%;
+}
+/* This month's spending leads; net worth follows; the return is a footnote. */
+@media (min-width: 960px) {
+  .summary.lead:has(> :nth-child(3):last-child) {
+    grid-template-columns: 1.2fr 1.1fr 0.7fr;
+  }
 }
 .panel,
 .empty {
@@ -198,16 +299,20 @@ meter::-moz-meter-bar {
   border-radius: 0.15rem;
 }
 .swatch.bank {
-  background: #2a78b5;
+  background: var(--bank);
 }
 .swatch.card {
-  background: #c96f2a;
+  background: var(--card);
 }
 .swatch.pending {
-  background: repeating-linear-gradient(45deg, #c96f2a 0 3px, #f3dcc8 3px 6px);
+  background: repeating-linear-gradient(
+    45deg,
+    var(--card) 0 3px,
+    #f5e6c4 3px 6px
+  );
 }
 .swatch.invested {
-  background: #1f8a70;
+  background: var(--invested);
 }
 .flow-plot {
   display: grid;
@@ -217,7 +322,7 @@ meter::-moz-meter-bar {
 .flow-half {
   display: flex;
   align-items: flex-end;
-  width: min(100%, 2.25rem);
+  width: min(100%, 1.5rem);
 }
 .flow-half:first-child {
   border-bottom: 1px solid #8fa396;
@@ -296,7 +401,7 @@ meter::-moz-meter-bar {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  width: min(100%, 2.25rem);
+  width: min(100%, 1.5rem);
   border-radius: 4px 4px 0 0;
   overflow: hidden;
 }
@@ -753,22 +858,22 @@ th:nth-child(3) {
 
 /* Categorical series in fixed order (validated: legend and table view required). */
 .swatch.series-1 {
-  background: #2a78d6;
+  background: var(--s1);
 }
 .swatch.series-2 {
-  background: #eb6834;
+  background: var(--s2);
 }
 .swatch.series-3 {
-  background: #1baf7a;
+  background: var(--s3);
 }
 .swatch.series-4 {
-  background: #eda100;
+  background: var(--s4);
 }
 .swatch.series-5 {
-  background: #e87ba4;
+  background: var(--s5);
 }
 .swatch.series-6 {
-  background: #008300;
+  background: var(--s6);
 }
 
 .notice {
@@ -840,40 +945,40 @@ th:nth-child(3) {
   fill: #7a8b83;
 }
 .returns-line.series-1 {
-  stroke: #2a78d6;
+  stroke: var(--s1);
 }
 .returns-dot.series-1 {
-  fill: #2a78d6;
+  fill: var(--s1);
 }
 .returns-line.series-2 {
-  stroke: #eb6834;
+  stroke: var(--s2);
 }
 .returns-dot.series-2 {
-  fill: #eb6834;
+  fill: var(--s2);
 }
 .returns-line.series-3 {
-  stroke: #1baf7a;
+  stroke: var(--s3);
 }
 .returns-dot.series-3 {
-  fill: #1baf7a;
+  fill: var(--s3);
 }
 .returns-line.series-4 {
-  stroke: #eda100;
+  stroke: var(--s4);
 }
 .returns-dot.series-4 {
-  fill: #eda100;
+  fill: var(--s4);
 }
 .returns-line.series-5 {
-  stroke: #e87ba4;
+  stroke: var(--s5);
 }
 .returns-dot.series-5 {
-  fill: #e87ba4;
+  fill: var(--s5);
 }
 .returns-line.series-6 {
-  stroke: #008300;
+  stroke: var(--s6);
 }
 .returns-dot.series-6 {
-  fill: #008300;
+  fill: var(--s6);
 }
 .returns-zero {
   stroke: #9fb3a8;
@@ -954,7 +1059,7 @@ tr.returns-benchmark td {
   margin: 0.4rem 0 0;
 }
 .swatch.spent {
-  background: #b5523b;
+  background: var(--spent);
 }
 .swatch.line-current,
 .swatch.line-usual {
@@ -1194,7 +1299,7 @@ tr.disabled > :not(:last-child) {
   outline-offset: -2px;
 }
 .heatmap .selected {
-  box-shadow: inset 0 -2px #2a78b5;
+  box-shadow: inset 0 -2px var(--s1);
 }
 .heatmap thead .selected {
   color: #152d25;
@@ -1210,7 +1315,7 @@ tr.disabled > :not(:last-child) {
   font-weight: 650;
 }
 .swatch.series-7 {
-  background: #6250d6;
+  background: var(--s7);
 }
 .swatch.other {
   background: #9aa9a1;
@@ -1225,13 +1330,19 @@ tr.disabled > :not(:last-child) {
   text-decoration: underline dotted;
 }
 .swatch.series-8 {
-  background: #e34948;
+  background: var(--s8);
 }
 
 /* Keep filters and the current report easy to scan on narrow screens. */
 .dashboard-nav {
+  position: sticky;
+  top: 0;
+  z-index: 10;
   gap: 0.25rem;
-  border-bottom: 1px solid #d4ded4;
+  margin-block-start: 0;
+  padding-block-start: 0.6rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
 }
 .dashboard-nav a {
   border-radius: 0.35rem 0.35rem 0 0;
@@ -1319,16 +1430,16 @@ tr.disabled > :not(:last-child) {
   border-radius: 999px;
   background: #e3ebe3;
   overflow: hidden;
-  accent-color: #c96f2a;
+  accent-color: var(--card);
 }
 .installments-table progress::-webkit-progress-bar {
   background: #e3ebe3;
 }
 .installments-table progress::-webkit-progress-value {
-  background: #c96f2a;
+  background: var(--card);
 }
 .installments-table progress::-moz-progress-bar {
-  background: #c96f2a;
+  background: var(--card);
 }
 .breakdown .negative {
   color: #a8412d;
@@ -1549,7 +1660,7 @@ tr.disabled > :not(:last-child) {
   background: #b7c4bb;
 }
 .allocation-bars .after b {
-  background: #1f8a70;
+  background: var(--invested);
 }
 .allocation-tick {
   position: absolute;

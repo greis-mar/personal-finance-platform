@@ -1,4 +1,10 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 /** Modal window on the native <dialog>: focus trap, Esc and backdrop click close it. */
 export function Dialog({
@@ -157,4 +163,20 @@ export function Help({
       <p>{children}</p>
     </details>
   );
+}
+
+/** Rendered width of an element, so an SVG can draw in real pixels and its
+ * text stays at its CSS size instead of scaling with the container. */
+export function useWidth(fallback: number) {
+  const [width, setWidth] = useState(fallback);
+  const ref = useCallback((node: Element | null) => {
+    if (!node) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const next = Math.round(entry.contentRect.width);
+      if (next > 0) setWidth(next);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, width] as const;
 }

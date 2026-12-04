@@ -19,7 +19,11 @@ import { SavingsBoxSuggestions } from "./savings-suggestions";
 import { SyncControl } from "./sync-control";
 import { AllocationPlanner } from "./allocation-view";
 import { Menu, Toast, Help } from "./ui";
-import type { HistoryRow, InvestmentRow } from "./spending-history";
+import {
+  previousMonth,
+  type HistoryRow,
+  type InvestmentRow,
+} from "./spending-history";
 import {
   CategoryChart,
   Commitments,
@@ -584,7 +588,7 @@ function App() {
             <SyncControl locale={locale} onUpdated={reload} />
             <span className="private">{copy.workspace}</span>
             <label className="language">
-              {copy.language}
+              <span className="visually-hidden">{copy.language}</span>
               <select
                 value={preference}
                 onChange={(event) =>
@@ -683,7 +687,93 @@ function App() {
         aria-busy={loading}
       >
         <div className="intro">
-          <h1>{copy[TITLES[view]]}</h1>
+          <div>
+            <h1>{copy[TITLES[view]]}</h1>
+            <div className="period" role="group" aria-label={copy.month}>
+              <button
+                type="button"
+                className="step"
+                aria-label={copy.previousMonth}
+                disabled={
+                  saving ||
+                  suggesting ||
+                  !data?.selected ||
+                  !activeYear ||
+                  !activeMonth
+                }
+                onClick={() => {
+                  setPage(1);
+                  setMonth(previousMonth(`${activeYear}-${activeMonth}`, 1));
+                }}
+              >
+                <span aria-hidden="true">‹</span>
+              </button>
+              <label>
+                <span className="visually-hidden">{copy.month}</span>
+                <select
+                  value={activeMonth || ""}
+                  disabled={
+                    saving ||
+                    suggesting ||
+                    loading ||
+                    !data?.selected ||
+                    !activeYear
+                  }
+                  onChange={(event) => {
+                    setPage(1);
+                    setMonth(`${activeYear}-${event.target.value}`);
+                  }}
+                >
+                  {!activeMonth && <option value="">—</option>}
+                  {monthChoices(locale).map(({ value, label }) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span className="visually-hidden">{copy.year}</span>
+                <select
+                  value={activeYear}
+                  disabled={
+                    saving ||
+                    suggesting ||
+                    loading ||
+                    !data?.selected ||
+                    !activeMonth
+                  }
+                  onChange={(event) => {
+                    setPage(1);
+                    setMonth(`${event.target.value}-${activeMonth}`);
+                  }}
+                >
+                  {!activeYear && <option value="">—</option>}
+                  {years.map((year) => (
+                    <option key={year}>{year}</option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                className="step"
+                aria-label={copy.nextMonth}
+                disabled={
+                  saving ||
+                  suggesting ||
+                  !data?.selected ||
+                  !activeYear ||
+                  !activeMonth
+                }
+                onClick={() => {
+                  setPage(1);
+                  setMonth(previousMonth(`${activeYear}-${activeMonth}`, -1));
+                }}
+              >
+                <span aria-hidden="true">›</span>
+              </button>
+            </div>
+          </div>
           <div className="filters">
             <label>
               {copy.connection}
@@ -714,52 +804,6 @@ function App() {
                       ? copy.syntheticDemo
                       : connectionLabels.get(connection.id)}
                   </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {copy.month}
-              <select
-                value={activeMonth || ""}
-                disabled={
-                  saving ||
-                  suggesting ||
-                  loading ||
-                  !data?.selected ||
-                  !activeYear
-                }
-                onChange={(event) => {
-                  setPage(1);
-                  setMonth(`${activeYear}-${event.target.value}`);
-                }}
-              >
-                {!activeMonth && <option value="">—</option>}
-                {monthChoices(locale).map(({ value, label }) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {copy.year}
-              <select
-                value={activeYear}
-                disabled={
-                  saving ||
-                  suggesting ||
-                  loading ||
-                  !data?.selected ||
-                  !activeMonth
-                }
-                onChange={(event) => {
-                  setPage(1);
-                  setMonth(`${event.target.value}-${activeMonth}`);
-                }}
-              >
-                {!activeYear && <option value="">—</option>}
-                {years.map((year) => (
-                  <option key={year}>{year}</option>
                 ))}
               </select>
             </label>
@@ -862,20 +906,37 @@ function App() {
         )}
         {ready && data?.selected && view === "spending" && (
           <>
-            <section className="panel" aria-labelledby="monthly-comparison">
-              <h2 id="monthly-comparison">{copy.monthlyComparison}</h2>
-              <MonthlyComparison
-                rows={history}
-                month={data.month ?? ""}
-                end={data.chart_month ?? data.month ?? ""}
-                locale={locale}
-                disabled={saving || suggesting}
-                onSelect={(value) => {
-                  setPage(1);
-                  setMonth(value);
-                }}
-              />
-            </section>
+            <div className="chart-grid">
+              <section className="panel" aria-labelledby="monthly-comparison">
+                <h2 id="monthly-comparison">{copy.monthlyComparison}</h2>
+                <MonthlyComparison
+                  rows={history}
+                  month={data.month ?? ""}
+                  end={data.chart_month ?? data.month ?? ""}
+                  locale={locale}
+                  disabled={saving || suggesting}
+                  onSelect={(value) => {
+                    setPage(1);
+                    setMonth(value);
+                  }}
+                />
+              </section>
+              <section className="panel" aria-labelledby="category-chart">
+                <h2 id="category-chart">{copy.categoryChart}</h2>
+                <Help label={copy.howItWorks}>{copy.categoryChartHelp}</Help>
+                <CategoryChart
+                  rows={history}
+                  month={data.month ?? ""}
+                  end={data.chart_month ?? data.month ?? ""}
+                  locale={locale}
+                  disabled={saving || suggesting}
+                  onSelect={(value) => {
+                    setPage(1);
+                    setMonth(value);
+                  }}
+                />
+              </section>
+            </div>
             <section className="panel" aria-labelledby="categories">
               <h2 id="categories">{copy.categoryComparison}</h2>
               {uncategorized > 0 && (
@@ -912,33 +973,6 @@ function App() {
                 }}
               />
             </section>
-            <section className="panel" aria-labelledby="category-chart">
-              <h2 id="category-chart">{copy.categoryChart}</h2>
-              <Help label={copy.howItWorks}>{copy.categoryChartHelp}</Help>
-              <CategoryChart
-                rows={history}
-                month={data.month ?? ""}
-                end={data.chart_month ?? data.month ?? ""}
-                locale={locale}
-                disabled={saving || suggesting}
-                onSelect={(value) => {
-                  setPage(1);
-                  setMonth(value);
-                }}
-              />
-            </section>
-            <section className="panel" aria-labelledby="upcoming">
-              <h2 id="upcoming">{copy.upcomingTitle}</h2>
-              <Help label={copy.howItWorks}>{copy.upcomingHelp}</Help>
-              <Commitments
-                rows={data.commitments ?? []}
-                installments={data.installments ?? []}
-                locale={locale}
-                connection={
-                  combined ? (item) => connectionLabels.get(item) : undefined
-                }
-              />
-            </section>
             <section className="panel" aria-labelledby="category-months">
               <h2 id="category-months">{copy.categoryMonths}</h2>
               <Help label={copy.howItWorks}>{copy.categoryMonthsHelp}</Help>
@@ -961,6 +995,18 @@ function App() {
                     .getElementById("expenses")
                     ?.scrollIntoView({ behavior: "smooth" });
                 }}
+              />
+            </section>
+            <section className="panel" aria-labelledby="upcoming">
+              <h2 id="upcoming">{copy.upcomingTitle}</h2>
+              <Help label={copy.howItWorks}>{copy.upcomingHelp}</Help>
+              <Commitments
+                rows={data.commitments ?? []}
+                installments={data.installments ?? []}
+                locale={locale}
+                connection={
+                  combined ? (item) => connectionLabels.get(item) : undefined
+                }
               />
             </section>
             <section className="panel" aria-labelledby="expenses">

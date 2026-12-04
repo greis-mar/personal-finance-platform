@@ -56,7 +56,7 @@ export function MonthOverview({
   const copy = messages[locale];
   const number = new Intl.NumberFormat(locale);
   return (
-    <div className="summary">
+    <div className="summary lead">
       {currencies(rows).map((currency) => {
         const [previous, current] = monthlyTotals(rows, currency, month, 2);
         const money = (value: number) =>
@@ -914,9 +914,9 @@ export function CategoryMonthsTable({
                             {value > 0 ? (
                               <button
                                 type="button"
-                                className={share > 0.55 ? "cell dark" : "cell"}
+                                className={share > 0.7 ? "cell dark" : "cell"}
                                 style={{
-                                  background: `color-mix(in srgb, #2a78b5 ${Math.round(8 + share * 92)}%, transparent)`,
+                                  background: `color-mix(in srgb, var(--s1) ${Math.round(8 + share * 92)}%, transparent)`,
                                 }}
                                 title={`${name} · ${monthLabel(months[index], locale, true)}: ${money(value)}`}
                                 aria-label={`${copy.showExpensesOf} ${name}, ${monthLabel(months[index], locale, true)}: ${money(value)}`}
